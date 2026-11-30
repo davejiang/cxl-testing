@@ -1,0 +1,1 @@
+obj-m := cxl_type2_test.o

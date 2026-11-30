@@ -29,14 +29,16 @@ QEMU source
 Kernel
   https://git.kernel.org/pub/scm/linux/kernel/git/djiang/linux.git/log/?h=type2-revoke2
 
-Driver (driver/, driver-v2-link/)
+Driver (driver/, driver-v2-link/, driver-rfc/)
   driver/ binds the cxl-type2 device (PF0) and the edu functions.
   The functions call devm_cxl_add_region_user() (type2-revoke2 branch).
   driver-v2-link/ is the same driver with the functions calling
   cxl_get_range_and_link() from the multi-PF v2 posting instead.
+  driver-rfc/ is the same driver for a kernel with neither API: the
+  functions bind without CXL. Use it with the sp-* cases and probefail.
   Build: make -C <kernel build dir> M=<this dir>/driver
-  scripts/q-boot.sh copies driver/cxl_type2_test.ko; set DRIVER_DIR to use
-  driver-v2-link/ instead.
+  scripts/q-boot.sh copies driver/cxl_type2_test.ko; set DRIVER_DIR to the
+  directory of another built driver to use it instead.
   Knobs: probe_delay_ms fail_probe remove_delay_ms pf0_no_cxl
          fn_probe_delay_ms fn_fail_probe fn_remove_delay_ms
   Each function checks at probe and remove that its HPA still nests under a
