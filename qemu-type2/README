@@ -1,0 +1,64 @@
+QEMU kit for testing Type2 region teardown (TEST ONLY)
+
+QEMU
+  Manish Honap's "[RFC 00/18] hw/cxl: Add a CXL Type-2 device"
+  (20261106035911.1280066-1-mhonap@nvidia.com) on top of QEMU f71afb409a87.
+  Build qemu-system-x86_64 and point QEMU_TYPE2 at it.
+
+Topology (scripts/qemu-type2-mpf-wrap.sh)
+  pxb-cxl cxl.0, window 0 (Device Coherent and Host-only, QEMU default)
+    root port hb0rp0: cxl-type2 at 00.0 (multifunction=on)
+                      edu (1234:11e8) at 00.1 and 00.2, the other functions
+    root port hb0rp1: cxl-type3, used as a second accelerator on the same
+                      host bridge (bound to the test driver through new_id),
+                      or with cxl_pci for RAM regions in window 0
+  pxb-cxl cxl.1, window 1: two cxl-type3 devices
+  The RFC allows one cxl-type2 per pxb-cxl ("supports one firmware HDM range").
+  Window 0 has delete_region only because it also allows Host-only memory.
+  Add cxl-fmw.0.host-only=off for a Type2-only window.
+
+Backing files
+  CXL_BACKING_DIR must hold cxltest0.raw cxltest1.raw cxltest2.raw (256M each)
+  and lsa0.raw lsa1.raw lsa2.raw (128K each), e.g.
+    truncate -s 256M cxltest{0,1,2}.raw; truncate -s 128K lsa{0,1,2}.raw
+
+QEMU source
+  https://github.com/davejiang/qemu/tree/cxl-type2-rfc
+  Configured with: --target-list=x86_64-softmmu --disable-docs --disable-werror
+
+Kernel
+  https://git.kernel.org/pub/scm/linux/kernel/git/djiang/linux.git/log/?h=type2-revoke2
+
+Driver (driver/, driver-v2-link/)
+  driver/ binds the cxl-type2 device (PF0) and the edu functions.
+  The functions call devm_cxl_add_region_user() (type2-revoke2 branch).
+  driver-v2-link/ is the same driver with the functions calling
+  cxl_get_range_and_link() from the multi-PF v2 posting instead.
+  Build: make -C <kernel build dir> M=<this dir>/driver
+  scripts/q-boot.sh copies driver/cxl_type2_test.ko; set DRIVER_DIR to use
+  driver-v2-link/ instead.
+  Knobs: probe_delay_ms fail_probe remove_delay_ms pf0_no_cxl
+         fn_probe_delay_ms fn_fail_probe fn_remove_delay_ms
+  Each function checks at probe and remove that its HPA still nests under a
+  "region" resource, and prints VIOLATION if not.
+
+Running (scripts/)
+  Uses run_qemu (https://github.com/pmem/run_qemu) with its qemu= override.
+    LINUX_DIR=<kernel tree> QEMU_TYPE2=... CXL_BACKING_DIR=... \
+      [REBUILD=kmod] scripts/q-boot.sh <case>
+  One case per boot. q-run.sh lists the cases:
+    sp-<trigger>  single function: accel memdev endpoint parent region delete
+                  acpi rmmod pciremove
+    mp-<trigger>  three functions: the above plus fn and slotremove
+    dl-<pf0|endpoint|region>  a function holds its probe open while the
+                  trigger removes the region; another function probes
+                  through drivers_probe, which counts for
+                  wait_for_device_probe() (a sysfs bind does not)
+    rt1a          PF0's probe fails while a function probes
+    rt1b-<memdev|acpi>  teardown while a second accelerator probes under the
+                  same host bridge
+    s1 s3 s4 s8 race-<pair> rt3 ebusy-<memdev|endpoint> i2 probefail t3flag
+    hpareuse nocxl fnfail-a fnfail-b i1 pf0rebind attachrace
+  Output: SETUP/AFTER/END lines, unregistered decoders, released ports,
+  memdevs and regions (kprobes), the HPA checks, and a journal splat count.
+  On a timeout q-boot.sh prints hung tasks and D-state task stacks.
