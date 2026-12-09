@@ -1,0 +1,19 @@
+0000:36:00.0: DVSEC ctrl 0x0007 -> 0x0003, HDM global ctrl 0x2 -> 0x0
+0000:36:00.0: HDM global ctrl 0x00000000 (enable=0), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem- CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+dev=0000:36:00.0 mem=mem1 mode=outside
+== before (uptime 85.25)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem+ CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: cxl_mem
+  cxl_mem unbind rc=0 at 85.55
+== after unbind, before reset (uptime 85.57)
+0000:36:00.0: HDM global ctrl 0x00000000 (enable=0), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem- CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: 
+reset rc=0 at 85.87
+== after reset (uptime 85.89)
+0000:36:00.0: HDM global ctrl 0x00000000 (enable=0), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem- CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: 
+== dmesg

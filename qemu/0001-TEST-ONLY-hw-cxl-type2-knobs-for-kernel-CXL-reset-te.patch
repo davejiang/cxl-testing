@@ -1,0 +1,283 @@
+From ed147f1575a965d7308d6735b82574b4d17c7bcf Mon Sep 17 00:00:00 2001
+From: Dave Jiang <dave.jiang@intel.com>
+Date: Wed, 9 Dec 2026 14:37:00 -0700
+Subject: [PATCH] TEST ONLY: hw/cxl/type2: knobs for kernel CXL reset testing
+
+Not for merging. On top of "[RFC 00/18] hw/cxl: Add a CXL Type-2 device"
+<20261106035911.1280066-1-mhonap@nvidia.com>.
+
+- Run the firmware decoder setup once at machine start, not on every
+  reset, so a bus reset leaves the decoder uncommitted and the kernel's
+  restore has to recommit it.
+- x-fw-no-lock (default off): leave the firmware decoder unlocked.
+- CXL Reset timing and surprise removal knobs (default off).
+
+Signed-off-by: Dave Jiang <dave.jiang@intel.com>
+---
+ hw/mem/cxl_type2.c          | 89 ++++++++++++++++++++++++++++++++++---
+ hw/pci/pcie.c               | 28 ++++++++++--
+ include/hw/cxl/cxl_device.h |  9 ++++
+ include/hw/pci/pcie.h       |  1 +
+ 4 files changed, 118 insertions(+), 9 deletions(-)
+
+diff --git a/hw/mem/cxl_type2.c b/hw/mem/cxl_type2.c
+index 2183b0c32618..21b3d9db5eaf 100644
+--- a/hw/mem/cxl_type2.c
++++ b/hw/mem/cxl_type2.c
+@@ -16,6 +16,9 @@
+ #include "hw/pci/pci.h"
+ #include "hw/pci/pci_bridge.h"
+ #include "hw/pci/pcie_port.h"
++#include "qapi/visitor.h"
++#include "qemu/main-loop.h"
++#include "qemu/timer.h"
+ #include "migration/vmstate.h"
+ #include "system/hostmem.h"
+ #include "system/ramblock.h"
+@@ -216,7 +219,9 @@ static void update_dvsecs(CXLType2Dev *ct2d)
+         .cap = CXL_DVSEC_CAP_CACHE | CXL_DVSEC_CAP_IO | CXL_DVSEC_CAP_MEM |
+                CXL_DVSEC_CAP_MEM_HWINIT |
+                1 << CXL_DVSEC_CAP_HDM_COUNT_SHIFT | CXL_DVSEC_CAP_CACHE_WBI |
+-               CXL_DVSEC_CAP_RST | CXL_DVSEC_CAP_RST_MEM_CLR,
++               CXL_DVSEC_CAP_RST | CXL_DVSEC_CAP_RST_MEM_CLR |
++               (ct2d->x_reset_timeout << CXL_DVSEC_CAP_RST_TIMEOUT_SHIFT &
++                CXL_DVSEC_CAP_RST_TIMEOUT_MASK),
+         .ctrl = CXL_DVSEC_CTRL_IO_EN,
+         .range1_size_hi = size >> 32,
+         .range1_size_lo = (2 << 5) | (2 << 2) | 0x3 | (size & 0xF0000000),
+@@ -353,9 +358,54 @@ static void cxl_type2_cxl_reset(CXLType2Dev *ct2d, uint16_t ctrl2)
+     if (ctrl2 & CXL_DVSEC_CTRL2_RST_MEM_CLR_EN) {
+         cleared = cxl_type2_clear_memory(ct2d);
+     }
++    ct2d->rst_result = cleared ? CXL_DVSEC_STATUS2_RST_DONE :
++                                 CXL_DVSEC_STATUS2_RST_ERR;
++    /* TEST ONLY: report completion later when x-reset-delay-ms is set. */
++    if (ct2d->x_reset_delay_ms) {
++        timer_mod(ct2d->rst_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) +
++                  ct2d->x_reset_delay_ms);
++        return;
++    }
+     cxl_type2_update_status2(ct2d, CXL_DVSEC_STATUS2_CACHE_INV,
+-                             cleared ? CXL_DVSEC_STATUS2_RST_DONE :
+-                             CXL_DVSEC_STATUS2_RST_ERR);
++                             ct2d->rst_result);
++}
++
++/* TEST ONLY: delayed CXL Reset completion, see x-reset-delay-ms. */
++static void cxl_type2_rst_timer_cb(void *opaque)
++{
++    CXLType2Dev *ct2d = opaque;
++
++    cxl_type2_update_status2(ct2d, CXL_DVSEC_STATUS2_CACHE_INV,
++                             ct2d->rst_result);
++}
++
++/* TEST ONLY: surprise removal from the parent slot, see x-surprise-remove. */
++static void cxl_type2_surprise_remove_bh(void *opaque)
++{
++    PCIDevice *pdev = PCI_DEVICE(opaque);
++    PCIDevice *port = pci_bridge_get_device(pci_get_bus(pdev));
++
++    if (port) {
++        pcie_cap_slot_surprise_remove(port);
++    }
++}
++
++static bool cxl_type2_get_surprise_remove(Object *obj, Error **errp)
++{
++    return CXL_TYPE2(obj)->surprise_pending;
++}
++
++static void cxl_type2_set_surprise_remove(Object *obj, bool value,
++                                          Error **errp)
++{
++    CXLType2Dev *ct2d = CXL_TYPE2(obj);
++
++    if (!value || ct2d->surprise_pending) {
++        return;
++    }
++    ct2d->surprise_pending = true;
++    aio_bh_schedule_oneshot(qemu_get_aio_context(),
++                            cxl_type2_surprise_remove_bh, ct2d);
+ }
+ 
+ /*
+@@ -457,13 +507,18 @@ static void cxl_type2_realize(PCIDevice *pci_dev, Error **errp)
+                                        ct2d->root_port, errp)) {
+         g_free(ct2d->cxl_cstate.crb.special_ops);
+         clean_memory(pci_dev);
++        return;
+     }
++    ct2d->rst_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, cxl_type2_rst_timer_cb,
++                                   ct2d);
+ }
+ 
+ static void cxl_type2_exit(PCIDevice *pci_dev)
+ {
+     CXLType2Dev *ct2d = CXL_TYPE2(pci_dev);
+ 
++    timer_free(ct2d->rst_timer);
++    ct2d->rst_timer = NULL;
+     pxb_cxl_unregister_firmware_hdm(ct2d->pxb);
+     cxl_fmws_direct_passthrough_remove_all(pci_dev);
+     g_free(ct2d->cxl_cstate.crb.special_ops);
+@@ -502,8 +557,11 @@ static void cxl_type2_firmware_init(CXLType2Dev *ct2d)
+     ARRAY_FIELD_DP32(cache_mem, CXL_HDM_DECODER_GLOBAL_CONTROL,
+                      HDM_DECODER_ENABLE, 1);
+     cxl_firmware_hdm_program(&range, cache_mem);
+-    ARRAY_FIELD_DP32(cache_mem, CXL_HDM_DECODER0_CTRL, LOCK_ON_COMMIT, 1);
+-    cxl_type2_lock_decoder(cxl_cstate);
++    /* TEST ONLY: x-fw-no-lock leaves the committed decoder unlocked. */
++    if (!ct2d->x_fw_no_lock) {
++        ARRAY_FIELD_DP32(cache_mem, CXL_HDM_DECODER0_CTRL, LOCK_ON_COMMIT, 1);
++        cxl_type2_lock_decoder(cxl_cstate);
++    }
+     cfmws_update_non_interleaved(true);
+ }
+ 
+@@ -512,6 +570,9 @@ static void cxl_type2_reset(DeviceState *dev)
+     CXLType2Dev *ct2d = CXL_TYPE2(dev);
+     CXLComponentState *cxl_cstate = &ct2d->cxl_cstate;
+ 
++    if (ct2d->rst_timer) {
++        timer_del(ct2d->rst_timer);
++    }
+     cxl_fmws_direct_passthrough_remove_all(PCI_DEVICE(dev));
+     update_dvsecs(ct2d);
+     memcpy(PCI_DEVICE(ct2d)->wmask +
+@@ -521,8 +582,17 @@ static void cxl_type2_reset(DeviceState *dev)
+                                       cxl_cstate->crb.cache_mem_regs_write_mask,
+                                       CXL3_TYPE2_DEVICE, false, 1);
+ 
+-    if (ct2d->fmw) {
++    /*
++     * TEST ONLY: platform firmware programs the decoders at boot, not on a
++     * Hot Reset. A secondary bus reset reaches here as a cold reset too, so
++     * do the firmware setup only for the first reset after realize, which
++     * is machine start. Later resets leave the spec defaults: the Hot Reset
++     * clears Lock On Commit and the decoder stays uncommitted until the OS
++     * restores it.
++     */
++    if (ct2d->fmw && !ct2d->fw_done) {
+         cxl_type2_firmware_init(ct2d);
++        ct2d->fw_done = true;
+     }
+ }
+ 
+@@ -530,6 +600,10 @@ static const Property cxl_type2_props[] = {
+     DEFINE_PROP_LINK("volatile-memdev", CXLType2Dev, hostvmem,
+                      TYPE_MEMORY_BACKEND, HostMemoryBackend *),
+     DEFINE_PROP_UINT32("fmw-index", CXLType2Dev, fmw_index, 0),
++    /* TEST ONLY knobs for CXL Reset and surprise removal testing. */
++    DEFINE_PROP_UINT8("x-reset-timeout", CXLType2Dev, x_reset_timeout, 0),
++    DEFINE_PROP_UINT32("x-reset-delay-ms", CXLType2Dev, x_reset_delay_ms, 0),
++    DEFINE_PROP_BOOL("x-fw-no-lock", CXLType2Dev, x_fw_no_lock, false),
+ };
+ 
+ static const VMStateDescription cxl_type2_vmsd = {
+@@ -558,6 +632,9 @@ static void cxl_type2_class_init(ObjectClass *oc, const void *data)
+     dc->vmsd = &cxl_type2_vmsd;
+     device_class_set_legacy_reset(dc, cxl_type2_reset);
+     device_class_set_props(dc, cxl_type2_props);
++    object_class_property_add_bool(oc, "x-surprise-remove",
++                                   cxl_type2_get_surprise_remove,
++                                   cxl_type2_set_surprise_remove);
+ }
+ 
+ static const TypeInfo cxl_type2_dev_info = {
+diff --git a/hw/pci/pcie.c b/hw/pci/pcie.c
+index bd00305ecca6..af776f562d33 100644
+--- a/hw/pci/pcie.c
++++ b/hw/pci/pcie.c
+@@ -421,8 +421,15 @@ static void hotplug_event_update_event_status(PCIDevice *dev)
+     uint16_t sltctl = pci_get_word(exp_cap + PCI_EXP_SLTCTL);
+     uint16_t sltsta = pci_get_word(exp_cap + PCI_EXP_SLTSTA);
+ 
++    /*
++     * TEST ONLY: Data Link Layer State Changed has different enable and
++     * status bit positions, so it is checked on its own. Guests with an
++     * attention button enable it instead of Presence Detect Changed.
++     */
+     dev->exp.hpev_notified = (sltctl & PCI_EXP_SLTCTL_HPIE) &&
+-        (sltsta & sltctl & PCI_EXP_HP_EV_SUPPORTED);
++        ((sltsta & sltctl & PCI_EXP_HP_EV_SUPPORTED) ||
++         ((sltctl & PCI_EXP_SLTCTL_DLLSCE) &&
++          (sltsta & PCI_EXP_SLTSTA_DLLSC)));
+ }
+ 
+ static void hotplug_event_notify(PCIDevice *dev)
+@@ -626,6 +633,20 @@ static void pcie_cap_slot_do_unplug(PCIDevice *dev)
+                                PCI_EXP_SLTSTA_PDC);
+ }
+ 
++/*
++ * TEST ONLY: remove the devices below @dev at once, the way a powered-off
++ * slot does, and raise the presence-change event. With the slot powered on
++ * the guest sees a surprise removal.
++ */
++void pcie_cap_slot_surprise_remove(PCIDevice *dev)
++{
++    pcie_cap_slot_do_unplug(dev);
++    /* The link goes down with the device. */
++    pci_word_test_and_set_mask(dev->config + dev->exp.exp_cap + PCI_EXP_SLTSTA,
++                               PCI_EXP_SLTSTA_DLLSC);
++    hotplug_event_notify(dev);
++}
++
+ void pcie_cap_slot_unplug_request_cb(const HotplugHandler *hotplug_dev,
+                                      DeviceState *dev, Error **errp)
+ {
+@@ -734,7 +755,8 @@ void pcie_cap_slot_init(PCIDevice *dev, PCIESlot *s)
+                                PCI_EXP_SLTCTL_HPIE |
+                                PCI_EXP_SLTCTL_CCIE |
+                                PCI_EXP_SLTCTL_PDCE |
+-                               PCI_EXP_SLTCTL_ABPE);
++                               PCI_EXP_SLTCTL_ABPE |
++                               PCI_EXP_SLTCTL_DLLSCE);
+     /* Although reading PCI_EXP_SLTCTL_EIC returns always 0,
+      * make the bit writable here in order to detect 1b is written.
+      * pcie_cap_slot_write_config() test-and-clear the bit, so
+@@ -744,7 +766,7 @@ void pcie_cap_slot_init(PCIDevice *dev, PCIESlot *s)
+                                PCI_EXP_SLTCTL_EIC);
+ 
+     pci_word_test_and_set_mask(dev->w1cmask + pos + PCI_EXP_SLTSTA,
+-                               PCI_EXP_HP_EV_SUPPORTED);
++                               PCI_EXP_HP_EV_SUPPORTED | PCI_EXP_SLTSTA_DLLSC);
+ 
+     /* Avoid migration abortion when this device hot-removed by guest */
+     pci_word_test_and_clear_mask(dev->cmask + pos + PCI_EXP_SLTSTA,
+diff --git a/include/hw/cxl/cxl_device.h b/include/hw/cxl/cxl_device.h
+index b4a33de6e1ad..bf51230a3eca 100644
+--- a/include/hw/cxl/cxl_device.h
++++ b/include/hw/cxl/cxl_device.h
+@@ -842,6 +842,15 @@ struct CXLType2Dev {
+     struct PXBCXLDev *pxb;
+     uint8_t root_port;
+     CXLFixedWindow *fmw;
++    /* TEST ONLY: firmware setup done since realize, see cxl_type2_reset() */
++    bool fw_done;
++    /* TEST ONLY: CXL Reset timeout encoding, completion delay, removal */
++    uint8_t x_reset_timeout;
++    uint32_t x_reset_delay_ms;
++    bool x_fw_no_lock;
++    QEMUTimer *rst_timer;
++    uint16_t rst_result;
++    bool surprise_pending;
+     MemoryRegion direct_mr[CXL_HDM_DECODER_COUNT];
+     CXLFixedWindow *direct_mr_fw[CXL_HDM_DECODER_COUNT];
+     AddressSpace hostvmem_as;
+diff --git a/include/hw/pci/pcie.h b/include/hw/pci/pcie.h
+index ec25e7a7de99..038a82ffefd2 100644
+--- a/include/hw/pci/pcie.h
++++ b/include/hw/pci/pcie.h
+@@ -114,6 +114,7 @@ void pcie_cap_slot_write_config(PCIDevice *dev,
+                                 uint32_t addr, uint32_t val, int len);
+ int pcie_cap_slot_post_load(void *opaque, int version_id);
+ void pcie_cap_slot_push_attention_button(PCIDevice *dev);
++void pcie_cap_slot_surprise_remove(PCIDevice *dev);
+ void pcie_cap_slot_enable_power(PCIDevice *dev);
+ 
+ void pcie_cap_root_init(PCIDevice *dev);
+-- 
+2.54.0
+

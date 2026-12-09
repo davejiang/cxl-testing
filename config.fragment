@@ -1,0 +1,19 @@
+# Merge into the guest kernel config (scripts/kconfig/merge_config.sh).
+# CXL_RESET is selected by CXL_BUS in v18.
+CONFIG_CXL_BUS=m
+CONFIG_CXL_PCI=m
+CONFIG_CXL_ACPI=m
+CONFIG_CXL_MEM=m
+CONFIG_CXL_PORT=m
+CONFIG_CXL_REGION=y
+# Without this, the reset fails in an x86 guest with
+# "failed to prepare CXL reset ranges: -6".
+CONFIG_CXL_REGION_INVALIDATION_TEST=y
+CONFIG_HOTPLUG_PCI_PCIE=y
+CONFIG_MEMORY_HOTPLUG=y
+CONFIG_MEMORY_HOTREMOVE=y
+CONFIG_DEV_DAX=m
+CONFIG_DEV_DAX_CXL=m
+CONFIG_DEV_DAX_KMEM=m
+CONFIG_PROVE_LOCKING=y
+CONFIG_KASAN=y

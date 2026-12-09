@@ -1,0 +1,24 @@
+unbind rc=0
+  b90000000-b9fffffff : region1
+c90000000-d8fffffff : CXL Window 1
+  c90000000-c9fffffff : region2
+    c90000000-c9fffffff : dax2.0
+1
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+======== F3 inside
+dev=0000:36:00.0 mem=mem1 region=region1 method=cxl_reset mode=inside
+== before (uptime 112.22)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+   region1 commit=1
+gap open at 112.45
+  commit=0 rc=0 at 112.49
+./t3-offline-gap.sh: line 26: echo: write error: Input/output error
+reset rc=1 at 118.72
+== after aborted reset (uptime 118.75)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+   region1 commit=0
+== dmesg
+[  112.623781] cxl_type2_test 0000:36:00.0: TEST: pending, not offline, sleeping 6000 ms
+[  118.910900] cxl_type2_test 0000:36:00.0: TEST: offline window closing
+[  118.917546] cxl_type2_test 0000:36:00.0: TEST: forcing reset abort
+[  118.920708] cxl_type2_test 0000:36:00.0: failed to prepare CXL reset ranges: -5

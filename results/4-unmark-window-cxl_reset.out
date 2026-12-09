@@ -1,0 +1,35 @@
+[   80.158043] cxl_type2_test 0000:c0:00.0: TYPE2 TEST: classdev added, capacity 0x10000000
+[   80.211601] cxl_type2_test 0000:36:00.0: TYPE2 TEST: classdev added, capacity 0x10000000
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+    "region":"region1",
+    "decode_state":"commit",
+    "region":"region2",
+    "decode_state":"commit",
+
+======== F4
+dev=0000:36:00.0 mem=mem1 region=region1 method=cxl_reset
+region unbind rc=0
+commit=0 rc=0
+== before (uptime 83.81)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000000 (committed=0, locked=0)
+   region1 commit=0 driver=
+unmark window open at 84.20
+  iomem cxl_reset: 0
+  commit=1 rc=0 at 84.26
+  region bind rc=0 at 84.29
+reset rc=0 at 90.55
+== after reset (uptime 90.58)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+   region1 commit=1 driver=cxl_region
+  iomem cxl_reset: 0
+b90000000-c8fffffff : CXL Window 0
+  b90000000-b9fffffff : region1
+    b90000000-b9fffffff : dax1.0
+      b90000000-b9fffffff : System RAM (kmem)
+c90000000-d8fffffff : CXL Window 1
+== dmesg
+[   84.337545] cxl_type2_test 0000:36:00.0: TEST: unmarked, sleeping 6000 ms
+[   84.494119] probe of region1 with driver cxl_region returned 0 after 3261 usecs
+[   84.534361] probe of dax1.0 with driver kmem returned 0 after 35389 usecs
+[   84.539177] probe of dax_region1 with driver cxl_dax_region returned 0 after 45181 usecs
+[   90.750718] cxl_type2_test 0000:36:00.0: TEST: unmark window closing

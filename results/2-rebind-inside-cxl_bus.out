@@ -1,0 +1,18 @@
+dev=0000:c0:00.0 mem=mem0 method=cxl_bus mode=inside
+== before (uptime 196.87)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: cxl_mem, endpoint: endpoint
+cxl_mem unbind rc=0
+== after unbind (uptime 197.15)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: , endpoint: endpoint
+window open at 197.48
+  cxl_mem bind rc=0 at 197.55
+reset rc=0 at 203.71
+== after reset (uptime 204.77)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000000 (committed=0, locked=0)
+   mem0 driver: cxl_mem, endpoint: endpoint
+== dmesg
+[  197.664410] cxl_type2_test 0000:c0:00.0: TEST: window open, sleeping 6000 ms
+[  197.741815] probe of endpoint3 with driver cxl_port returned 0 after 28887 usecs
+[  203.902646] cxl_type2_test 0000:c0:00.0: TEST: window closing

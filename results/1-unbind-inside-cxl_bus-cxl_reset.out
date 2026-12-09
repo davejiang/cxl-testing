@@ -1,0 +1,35 @@
+21:echo ${METHOD:-cxl_bus} > "$D/reset_method"
+######## METHOD=cxl_bus
+0000:36:00.0: DVSEC ctrl 0x0003 -> 0x0003, HDM global ctrl 0x0 -> 0x0
+dev=0000:36:00.0 mem=mem1 mode=inside
+== before (uptime 103.99)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem+ CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: cxl_mem
+window open at 104.30
+  cxl_mem unbind rc=0 at 104.34
+reset rc=0 at 110.52
+== after reset (uptime 110.57)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem+ CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: 
+== dmesg
+[  104.482724] cxl_type2_test 0000:36:00.0: TEST: window open, sleeping 6000 ms
+[  110.695802] cxl_type2_test 0000:36:00.0: TEST: window closing
+######## METHOD=cxl_reset
+0000:36:00.0: DVSEC ctrl 0x0007 -> 0x0003, HDM global ctrl 0x2 -> 0x0
+dev=0000:36:00.0 mem=mem1 mode=inside
+== before (uptime 114.43)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem+ CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: cxl_mem
+window open at 114.96
+  cxl_mem unbind rc=0 at 115.00
+reset rc=0 at 121.26
+== after reset (uptime 121.30)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+		CXLCtl:	Cache+ IO+ Mem+ CacheSFCov 0 CacheSFGran 0 CacheClean- Viral-
+   mem1 driver: 
+== dmesg
+[  115.063564] cxl_type2_test 0000:36:00.0: TEST: window open, sleeping 6000 ms
+[  121.448550] cxl_type2_test 0000:36:00.0: TEST: window closing

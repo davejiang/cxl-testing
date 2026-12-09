@@ -1,0 +1,19 @@
+recommit rc=0
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+======== F3 outside control
+dev=0000:36:00.0 mem=mem1 region=region1 method=cxl_reset mode=outside
+== before (uptime 130.67)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000600 (committed=1, locked=0)
+   region1 commit=1
+commit=0 rc=0 at 130.82
+== after commit=0, before reset (uptime 130.85)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000000 (committed=0, locked=0)
+   region1 commit=0
+./t3-offline-gap.sh: line 23: echo: write error: Input/output error
+reset rc=1 at 131.02
+== after aborted reset (uptime 131.06)
+0000:36:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000000 (committed=0, locked=0)
+   region1 commit=0
+== dmesg
+[  131.207287] cxl_type2_test 0000:36:00.0: TEST: forcing reset abort
+[  131.210949] cxl_type2_test 0000:36:00.0: failed to prepare CXL reset ranges: -5

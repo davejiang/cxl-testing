@@ -1,0 +1,19 @@
+dev=0000:c0:00.0 mem=mem0 method=cxl_bus mode=outside
+== before (uptime 182.36)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: cxl_mem, endpoint: endpoint
+cxl_mem unbind rc=0
+== after unbind (uptime 182.67)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: , endpoint: endpoint
+  cxl_mem bind rc=0 at 182.98
+  region2 unbind rc=0
+== after bind, before reset (uptime 184.51)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: cxl_mem, endpoint: endpoint
+reset rc=0 at 184.82
+== after reset (uptime 185.88)
+0000:c0:00.0: HDM global ctrl 0x00000002 (enable=1), decoder0 ctrl 0x00000700 (committed=1, locked=1)
+   mem0 driver: cxl_mem, endpoint: endpoint
+== dmesg
+[  183.164006] probe of endpoint3 with driver cxl_port returned 0 after 13214 usecs
